@@ -107,7 +107,8 @@ Return ONLY valid JSON with this exact schema:
 
 
 def synthesize_elevenlabs(text: str, voice_id: str, out_mp3: Path) -> None:
-    api_key = os.environ["ELEVENLABS_API_KEY"]
+    api_key = os.environ["ELEVENLABS_API_KEY"].strip()
+    voice_id = voice_id.strip()
     model_id = os.getenv("ELEVENLABS_MODEL_ID", "eleven_multilingual_v2")
     url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
     headers = {"xi-api-key": api_key, "Content-Type": "application/json", "Accept": "audio/mpeg"}
@@ -251,8 +252,9 @@ def main():
     ap.add_argument("--workers", type=int, default=int(os.getenv("RENDER_WORKERS", "3")))
     args = ap.parse_args()
 
-    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-    model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"].strip())
+    model = (os.getenv("GEMINI_MODEL") or "gemini-helium").strip()
+    # model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 
     history = load_history()
     story = generate_story_package(client, model, args.topic, history)
