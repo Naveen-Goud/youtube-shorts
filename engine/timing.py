@@ -65,11 +65,14 @@ def detect_speech_segments(samples, sr, frame_ms=10, thresh_db=-36.0, min_silenc
     return segs
 
 def count_syllables(text):
-    words = re.findall(r"[A-Za-z']+", text.lower())
     total = 0
-    for w in words:
+    latin_words = re.findall(r"[A-Za-z']+", text.lower())
+    for w in latin_words:
         groups = re.findall(r"[aeiouy]+", w)
         total += max(1, len(groups))
+    non_latin = re.sub(r"[A-Za-z0-9'\s\.,!?;:\-\"()]+", "", text)
+    if non_latin:
+        total += max(1, int(round(len(non_latin) * 0.45)))
     return max(1, total)
 
 def main():

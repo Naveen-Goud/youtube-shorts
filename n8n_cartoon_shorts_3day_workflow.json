@@ -18,7 +18,10 @@
       "name": "Every 3 Days (09:00)",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [160, 260]
+      "position": [
+        160,
+        260
+      ]
     },
     {
       "parameters": {
@@ -28,7 +31,10 @@
       "name": "Generate Short + Thumbnail + Tags",
       "type": "n8n-nodes-base.executeCommand",
       "typeVersion": 1,
-      "position": [400, 260]
+      "position": [
+        400,
+        260
+      ]
     },
     {
       "parameters": {
@@ -41,7 +47,10 @@
       "name": "Review Webhook (From Orchestrator)",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [160, 520]
+      "position": [
+        160,
+        520
+      ]
     },
     {
       "parameters": {
@@ -51,12 +60,15 @@
       "name": "Parse Metadata + Tags",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [400, 520]
+      "position": [
+        400,
+        520
+      ]
     },
     {
       "parameters": {
         "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
-        "text": "=🎬 *New Cartoon Short Ready for Review*\n\n*Title:* {{ $json.title }}\n*Header:* {{ $json.header_text }}\n*Scheduled Publish (3-Day Gap):* {{ $json.planned_publish_at }}\n*Tags:* {{ ($json.tags || []).join(', ') }}\n*QA:* {{ $json.qa.duration_s }}s | {{ $json.qa.lufs }} LUFS | {{ $json.qa.black_frames }} black frames\n\nAuto-uploads in 2 hours unless cancelled.",
+        "text": "=\ud83c\udfac *New Cartoon Short Ready for Review*\n\n*Title:* {{ $json.title }}\n*Header:* {{ $json.header_text }}\n*Scheduled Publish (3-Day Gap):* {{ $json.planned_publish_at }}\n*Tags:* {{ ($json.tags || []).join(', ') }}\n*QA:* {{ $json.qa.duration_s }}s | {{ $json.qa.lufs }} LUFS | {{ $json.qa.black_frames }} black frames\n\nAuto-uploads in 2 hours unless cancelled.\n\u2705 Approve now: {{ $execution.resumeUrl }}?action=approve\n\u274c Cancel upload: {{ $execution.resumeUrl }}?action=cancel",
         "additionalFields": {
           "parse_mode": "Markdown"
         }
@@ -65,28 +77,88 @@
       "name": "Send Review Alert (Telegram)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
-      "position": [650, 520]
+      "position": [
+        650,
+        520
+      ]
     },
     {
       "parameters": {
-        "amount": 2,
-        "unit": "hours"
+        "resume": "webhook",
+        "limitWaitTime": true,
+        "resumeAmount": 2,
+        "resumeUnit": "hours",
+        "options": {}
       },
       "id": "wait-2-hours",
-      "name": "Wait 2 Hours for Review",
+      "name": "Wait 2 Hours (Or Cancel/Approve)",
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
-      "position": [900, 520]
+      "position": [
+        900,
+        520
+      ]
     },
     {
       "parameters": {
-        "command": "=cd /app && python3 youtube_upload.py --metadata \"{{ $json.metadata_path }}\" --gap-days 3 --publish-hour-utc 12 --publish-minute-utc 30"
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "not-cancelled",
+              "leftValue": "={{ $json.query?.action || 'approve' }}",
+              "rightValue": "cancel",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "check-not-cancelled",
+      "name": "Proceed Unless Cancelled",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1140,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "command": "=cd /app && python3 youtube_upload.py --metadata \"{{ $('Parse Metadata + Tags').first().json.metadata_path }}\" --gap-days 3 --publish-hour-utc 12 --publish-minute-utc 30"
       },
       "id": "upload-youtube",
       "name": "Upload Short + Thumbnail + Tags (3-Day Gap)",
       "type": "n8n-nodes-base.executeCommand",
       "typeVersion": 1,
-      "position": [1150, 520]
+      "position": [
+        1400,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "=\ud83d\uded1 Upload cancelled for *{{ $('Parse Metadata + Tags').first().json.title }}*.",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "notify-cancelled",
+      "name": "Notify Cancelled (Telegram)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1400,
+        640
+      ]
     }
   ],
   "connections": {
@@ -127,18 +199,36 @@
       "main": [
         [
           {
-            "node": "Wait 2 Hours for Review",
+            "node": "Wait 2 Hours (Or Cancel/Approve)",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Wait 2 Hours for Review": {
+    "Wait 2 Hours (Or Cancel/Approve)": {
+      "main": [
+        [
+          {
+            "node": "Proceed Unless Cancelled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Proceed Unless Cancelled": {
       "main": [
         [
           {
             "node": "Upload Short + Thumbnail + Tags (3-Day Gap)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify Cancelled (Telegram)",
             "type": "main",
             "index": 0
           }

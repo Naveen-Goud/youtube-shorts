@@ -11,9 +11,9 @@ import cv2
 import numpy as np
 
 
-def run(cmd, cwd, capture=False):
+def run(cmd, cwd, capture=False, env=None):
     print(f"[cmd] {' '.join(cmd)}")
-    return subprocess.run(cmd, cwd=cwd, check=True, capture_output=capture, text=True)
+    return subprocess.run(cmd, cwd=cwd, check=True, capture_output=capture, text=True, env=env)
 
 
 def get_audio_duration(path: Path) -> float:
@@ -40,7 +40,12 @@ def build_short(project_dir: Path, output_mp4: Path, workers: int = 3) -> dict:
     (project_dir / "out" / "qa_frames").mkdir(parents=True, exist_ok=True)
 
     # 1. Synthesize music + SFX and mix linearly (-6 dB music, <= -6 dB SFX)
-    run([sys.executable, "audio.py"], cwd=project_dir)
+    safe_env = {
+        k: os.environ[k]
+        for k in ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "TEMP", "TMP", "SYSTEMROOT")
+        if k in os.environ
+    }
+    run([sys.executable, "audio.py"], cwd=project_dir, env=safe_env)
     run([sys.executable, "mix.py", "work/voice.mp3", "work/music.wav", "work/sfx.wav", "work/mix_raw.wav"], cwd=project_dir)
 
     # 2. Render all frames on-twos

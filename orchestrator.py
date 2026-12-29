@@ -233,7 +233,7 @@ def main():
     args = ap.parse_args()
 
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-    model = os.getenv("GEMINI_MODEL", "gemini-2.5-pro")
+    model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 
     history = load_history()
     story = generate_story_package(client, model, args.topic, history)
