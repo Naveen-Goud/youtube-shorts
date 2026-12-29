@@ -24,6 +24,58 @@ def get_audio_duration(path: Path) -> float:
     ).strip()
     return float(out)
 
+def _ass_time(sec: float) -> str:
+    sec = max(0.0, sec)
+    h = int(sec // 3600)
+    m = int((sec % 3600) // 60)
+    s = sec % 60
+    return f"{h}:{m:02d}:{s:05.2f}"
+
+
+def build_captions_ass(project_dir: Path) -> Path | None:
+    phrases_path = project_dir / "work" / "phrases" / "phrases.json"
+    if not phrases_path.exists():
+        return None
+    data = json.loads(phrases_path.read_text(encoding="utf-8"))
+    phrases = data.get("phrases") or data.get("segments") or (data if isinstance(data, list) else [])
+    if not phrases:
+        return None
+
+    header = """[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 2
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Shorts,DejaVu Sans,68,&H00FFFFFF,&H0000FFFF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,6,2,2,70,70,340,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    events = []
+    for p in phrases:
+        text = (p.get("text") or "").strip()
+        t0 = float(p.get("start_s", p.get("start", 0.0)))
+        t1 = float(p.get("end_s", p.get("end", t0 + 1.5)))
+        words = text.split()
+        if not words or t1 <= t0:
+            continue
+        # Chunk into punchy 4-word Shorts captions
+        chunks = [" ".join(words[i:i + 4]) for i in range(0, len(words), 4)]
+        total_chars = sum(len(c) for c in chunks) or 1
+        cur = t0
+        for idx, ch in enumerate(chunks):
+            dur = (t1 - t0) * (len(ch) / total_chars)
+            nxt = t1 if idx == len(chunks) - 1 else min(t1, cur + dur)
+            safe = ch.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}")
+            events.append(f"Dialogue: 0,{_ass_time(cur)},{_ass_time(nxt)},Shorts,,0,0,0,,{safe}")
+            cur = nxt
+
+    ass_path = project_dir / "work" / "captions.ass"
+    ass_path.write_text(header + "\n".join(events) + "\n", encoding="utf-8")
+    return ass_path
 
 def build_short(project_dir: Path, output_mp4: Path, workers: int = 3) -> dict:
     project_dir = project_dir.resolve()
@@ -75,14 +127,20 @@ def build_short(project_dir: Path, output_mp4: Path, workers: int = 3) -> dict:
         cwd=project_dir, capture=True,
     )
 
-    # 4. Encode 1080x1920 30fps H.264 CRF 17 + AAC 192k
+    captions_ass = build_captions_ass(project_dir)
+    vf_chain = "scale=1080:1920:flags=lanczos"
+    if captions_ass and captions_ass.exists():
+        vf_chain += ",ass=work/captions.ass"
+    vf_chain += ",format=yuv420p"
+
+    # 4. Encode 1080x1920 30fps H.264 CRF 17 + AAC 192k (with burned-in Shorts captions)
     output_mp4 = output_mp4.resolve()
     output_mp4.parent.mkdir(parents=True, exist_ok=True)
     run(
         ["ffmpeg", "-y", "-hide_banner",
          "-framerate", "30", "-i", "frames/f%04d.jpg",
          "-i", "work/mix_master.wav",
-         "-vf", "scale=1080:1920:flags=lanczos,format=yuv420p",
+         "-vf", vf_chain,
          "-c:v", "libx264", "-crf", "17", "-preset", "medium", "-r", "30",
          "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
          "-movflags", "+faststart", "-shortest", str(output_mp4)],

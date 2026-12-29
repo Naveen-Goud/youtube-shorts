@@ -41,6 +41,7 @@ jobs:
           sudo ln -sfn "$CHROMEWEBDRIVER/chromedriver" /usr/bin/chromedriver
           chromium --version
           chromedriver --version
+          sudo apt-get install -y chromium-browser chromium-chromedriver ffmpeg fonts-dejavu-core fonts-lohit-telu
 
       - name: Install Python dependencies
         run: pip install -r requirements.txt

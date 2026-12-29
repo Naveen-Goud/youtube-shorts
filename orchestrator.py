@@ -150,13 +150,15 @@ def setup_project_workspace(proj_dir: Path) -> None:
 
 
 def run_timing(proj_dir: Path, script_text: str) -> dict:
+    # Split into one sentence per line so timing.py creates beat-synced segments & captions
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?।])\s+", script_text.strip()) if s.strip()]
     script_path = proj_dir / "work" / "script.txt"
-    script_path.write_text(script_text.strip() + "\n")
+    script_path.write_text("\n".join(sentences) + "\n", encoding="utf-8")
     subprocess.run(
         [sys.executable, "timing.py", "work/voice.mp3", "work/script.txt", "--out", "work/phrases"],
         cwd=proj_dir, check=True,
     )
-    return json.loads((proj_dir / "work" / "phrases" / "phrases.json").read_text())
+    return json.loads((proj_dir / "work" / "phrases" / "phrases.json").read_text(encoding="utf-8"))
 
 
 def preflight_chromium(proj_dir: Path) -> tuple[bool, str]:
