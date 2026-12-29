@@ -232,7 +232,12 @@ def main():
     ap.add_argument("--workers", type=int, default=int(os.getenv("RENDER_WORKERS", "3")))
     args = ap.parse_args()
 
-    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+    client = genai.Client(
+    api_key=os.environ["GEMINI_API_KEY"],
+    http_options=types.HttpOptions(
+        retry_options=types.HttpRetryOptions(attempts=6, initial_delay=5, max_delay=60)
+     ),
+    )
     model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 
     history = load_history()
