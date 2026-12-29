@@ -10,6 +10,7 @@ import datetime as dt
 import json
 from pathlib import Path
 
+from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
@@ -22,12 +23,13 @@ SCOPES = [
 
 
 def get_youtube_client(client_secrets: Path, token_file: Path):
-    creds = None
-    if token_file.exists():
-        creds = Credentials.from_authorized_user_file(str(token_file), SCOPES)
+    creds = Credentials.from_authorized_user_file(str(token_file), SCOPES) if token_file.exists() else None
     if not creds or not creds.valid:
-        flow = InstalledAppFlow.from_client_secrets_file(str(client_secrets), SCOPES)
-        creds = flow.run_local_server(port=0)
+        if creds and creds.expired and creds.refresh_token:
+            creds.refresh(Request())
+        else:
+            flow = InstalledAppFlow.from_client_secrets_file(str(client_secrets), SCOPES)
+            creds = flow.run_local_server(port=0)
         token_file.write_text(creds.to_json())
     return build("youtube", "v3", credentials=creds)
 
