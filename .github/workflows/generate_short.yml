@@ -36,13 +36,17 @@ jobs:
       - name: Install Chromium, Chromedriver & FFmpeg
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg
-          sudo ln -sfn "$(which google-chrome)" /usr/bin/chromium
-          sudo ln -sfn "$CHROMEWEBDRIVER/chromedriver" /usr/bin/chromedriver
-          chromium --version
-          chromedriver --version
-          sudo apt-get install -y chromium-browser chromium-chromedriver ffmpeg fonts-dejavu-core fonts-lohit-telu
-
+          sudo apt-get install -y ffmpeg fonts-dejavu-core fonts-lohit-telu
+          CHROME_BIN="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium-browser || command -v chromium)"
+          if [ -z "$CHROME_BIN" ]; then
+            sudo apt-get install -y chromium-browser chromium-chromedriver
+            CHROME_BIN="$(command -v chromium-browser || command -v chromium)"
+          fi
+          [ "$CHROME_BIN" != "/usr/bin/chromium" ] && sudo ln -sf "$CHROME_BIN" /usr/bin/chromium
+          DRIVER_BIN="$(command -v chromedriver)"
+          [ -n "$DRIVER_BIN" ] && [ "$DRIVER_BIN" != "/usr/bin/chromedriver" ] && sudo ln -sf "$DRIVER_BIN" /usr/bin/chromedriver
+          ls -la /usr/bin/chromium /usr/bin/chromedriver
+          
       - name: Install Python dependencies
         run: pip install -r requirements.txt
 
