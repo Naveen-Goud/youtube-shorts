@@ -57,6 +57,15 @@ def save_history(titles: list[str]) -> None:
 FALLBACK_MODELS = ["gemini-helium", "gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash"]
 
 
+def _parse_first_json(text: str) -> dict:
+    s = (text or "").strip()
+    start = s.find("{")
+    if start == -1:
+        raise json.JSONDecodeError("No JSON object found", s, 0)
+    obj, _ = json.JSONDecoder().raw_decode(s, start)
+    return obj
+
+
 def call_gemini_json(client: genai.Client, primary_model: str, prompt: str) -> dict:
     models = [primary_model] + [m for m in FALLBACK_MODELS if m != primary_model]
     last_err = None
@@ -70,7 +79,10 @@ def call_gemini_json(client: genai.Client, primary_model: str, prompt: str) -> d
                         config=types.GenerateContentConfig(response_mime_type="application/json"),
                     )
                     print(f"[gemini] used {m}")
-                    return json.loads(resp.text)
+                    return _parse_first_json(resp.text)
+                except json.JSONDecodeError as exc:
+                    last_err = exc
+                    print(f"[gemini] {m} returned invalid JSON ({exc}); retrying...")
                 except errors.APIError as exc:
                     if exc.code not in (404, 429, 500, 502, 503, 504):
                         raise
