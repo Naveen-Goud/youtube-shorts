@@ -1,0 +1,24 @@
+services:
+  cartoon-shorts-n8n:
+    build:
+      context: .
+      dockerfile: Dockerfile.local
+    container_name: cartoon-shorts-n8n
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    env_file:
+      - .env
+    environment:
+      - GENERIC_TIMEZONE=Asia/Kolkata
+      - TZ=Asia/Kolkata
+      - N8N_HOST=localhost
+      - N8N_PORT=5678
+      - N8N_EXECUTE_COMMAND_ENABLED=true
+      - NODES_EXCLUDE=[]
+      - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID:-}
+    volumes:
+      - ./runs:/app/runs
+      - ./n8n_data:/root/.n8n
+      - ./client_secrets.json:/app/client_secrets.json
+      - ./youtube_token.json:/app/youtube_token.json
