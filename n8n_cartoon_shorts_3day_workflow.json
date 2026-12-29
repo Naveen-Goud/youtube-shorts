@@ -1,0 +1,152 @@
+{
+  "name": "Cartoon Shorts 3-Day Auto-Publish Pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 3,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "schedule-every-3-days",
+      "name": "Every 3 Days (09:00)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [160, 260]
+    },
+    {
+      "parameters": {
+        "command": "cd /app && python3 orchestrator.py --topic \"surprising historical planning and engineering facts\" --lang en --gap-days 3"
+      },
+      "id": "run-orchestrator",
+      "name": "Generate Short + Thumbnail + Tags",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [400, 260]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "cartoon-short-review",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "webhook-review",
+      "name": "Review Webhook (From Orchestrator)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [160, 520]
+    },
+    {
+      "parameters": {
+        "jsCode": "const meta = JSON.parse($json.body.metadata || '{}');\nreturn [{ json: meta, binary: $binary }];"
+      },
+      "id": "parse-metadata",
+      "name": "Parse Metadata + Tags",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [400, 520]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "=🎬 *New Cartoon Short Ready for Review*\n\n*Title:* {{ $json.title }}\n*Header:* {{ $json.header_text }}\n*Scheduled Publish (3-Day Gap):* {{ $json.planned_publish_at }}\n*Tags:* {{ ($json.tags || []).join(', ') }}\n*QA:* {{ $json.qa.duration_s }}s | {{ $json.qa.lufs }} LUFS | {{ $json.qa.black_frames }} black frames\n\nAuto-uploads in 2 hours unless cancelled.",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "notify-telegram",
+      "name": "Send Review Alert (Telegram)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [650, 520]
+    },
+    {
+      "parameters": {
+        "amount": 2,
+        "unit": "hours"
+      },
+      "id": "wait-2-hours",
+      "name": "Wait 2 Hours for Review",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [900, 520]
+    },
+    {
+      "parameters": {
+        "command": "=cd /app && python3 youtube_upload.py --metadata \"{{ $json.metadata_path }}\" --gap-days 3 --publish-hour-utc 12 --publish-minute-utc 30"
+      },
+      "id": "upload-youtube",
+      "name": "Upload Short + Thumbnail + Tags (3-Day Gap)",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [1150, 520]
+    }
+  ],
+  "connections": {
+    "Every 3 Days (09:00)": {
+      "main": [
+        [
+          {
+            "node": "Generate Short + Thumbnail + Tags",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review Webhook (From Orchestrator)": {
+      "main": [
+        [
+          {
+            "node": "Parse Metadata + Tags",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Metadata + Tags": {
+      "main": [
+        [
+          {
+            "node": "Send Review Alert (Telegram)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Review Alert (Telegram)": {
+      "main": [
+        [
+          {
+            "node": "Wait 2 Hours for Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 2 Hours for Review": {
+      "main": [
+        [
+          {
+            "node": "Upload Short + Thumbnail + Tags (3-Day Gap)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

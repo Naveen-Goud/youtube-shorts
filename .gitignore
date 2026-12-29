@@ -1,0 +1,11 @@
+# Secrets & credentials (NEVER commit these)
+.env
+client_secrets.json
+youtube_token.json
+
+# Runtime outputs & n8n local state
+runs/
+n8n_data/
+__pycache__/
+*.pyc
+.DS_Store

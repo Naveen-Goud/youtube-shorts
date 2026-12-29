@@ -1,0 +1,63 @@
+name: Generate Cartoon YouTube Short
+
+on:
+  schedule:
+    # Runs daily at 09:00 IST (03:30 UTC)
+    - cron: '30 3 */3 * *'
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: 'Story theme or topic'
+        required: false
+        default: 'surprising historical planning and engineering facts'
+      lang:
+        description: 'Language: en, te, or both'
+        required: false
+        default: 'en'
+
+jobs:
+  build-short:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Chromium, Chromedriver & FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y chromium-browser chromium-chromedriver ffmpeg
+          sudo ln -sf "$(which chromium-browser || which chromium)" /usr/bin/chromium
+          sudo ln -sf "$(which chromedriver)" /usr/bin/chromedriver
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run Cartoon Short Orchestrator
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          ELEVENLABS_VOICE_ID_EN: ${{ secrets.ELEVENLABS_VOICE_ID_EN }}
+          ELEVENLABS_VOICE_ID_TE: ${{ secrets.ELEVENLABS_VOICE_ID_TE }}
+          REVIEW_WEBHOOK_URL: ${{ secrets.REVIEW_WEBHOOK_URL }}
+          RENDER_WORKERS: '3'
+        run: |
+          TOPIC="${{ github.event.inputs.topic || 'surprising historical planning and engineering facts' }}"
+          LANG="${{ github.event.inputs.lang || 'en' }}"
+          python3 orchestrator.py --topic "$TOPIC" --lang "$LANG"
+
+      - name: Upload Rendered Short & QA Contact Sheet
+        uses: actions/upload-artifact@v4
+        with:
+          name: rendered-short-${{ github.run_id }}
+          path: |
+            runs/**/out/*.mp4
+            runs/**/out/qa_sheet.jpg
+            runs/**/out/*_thumbnail.jpg
+            runs/**/metadata.json
+          retention-days: 14
