@@ -58,30 +58,32 @@ FALLBACK_MODELS = ["gemini-helium", "gemini-3.5-flash-lite", "gemini-3.6-flash",
 
 
 def call_gemini_json(client: genai.Client, primary_model: str, prompt: str) -> dict:
-    """Try the primary model, then the fallbacks, when a model is busy or unavailable."""
     models = [primary_model] + [m for m in FALLBACK_MODELS if m != primary_model]
     last_err = None
-    for m in models:
-        for attempt in range(2):
-            try:
-                resp = client.models.generate_content(
-                    model=m,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(response_mime_type="application/json"),
-                )
-                print(f"[gemini] used {m}")
-                return json.loads(resp.text)
-            except errors.APIError as exc:
-                if exc.code not in (404, 429, 500, 502, 503, 504):
-                    raise
-                last_err = exc
-                print(f"[gemini] {m} failed with {exc.code}")
-                if exc.code == 404:
-                    break
-                if attempt == 0:
-                    time.sleep(15)
+    for round_idx in range(3):
+        for m in models:
+            for attempt in range(2):
+                try:
+                    resp = client.models.generate_content(
+                        model=m,
+                        contents=prompt,
+                        config=types.GenerateContentConfig(response_mime_type="application/json"),
+                    )
+                    print(f"[gemini] used {m}")
+                    return json.loads(resp.text)
+                except errors.APIError as exc:
+                    if exc.code not in (404, 429, 500, 502, 503, 504):
+                        raise
+                    last_err = exc
+                    print(f"[gemini] {m} failed with {exc.code}")
+                    if exc.code == 404:
+                        break
+                    if attempt == 0:
+                        time.sleep(15)
+        if round_idx < 2:
+            print(f"[gemini] All models busy (round {round_idx + 1}/3); waiting 45s...")
+            time.sleep(45)
     raise last_err
-
 
 def generate_story_package(client: genai.Client, model: str, topic: str, past_titles: list[str]) -> dict:
     prompt = f"""
