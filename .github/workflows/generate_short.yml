@@ -36,9 +36,11 @@ jobs:
       - name: Install Chromium, Chromedriver & FFmpeg
         run: |
           sudo apt-get update
-          sudo apt-get install -y chromium-browser chromium-chromedriver ffmpeg
-          sudo ln -sf "$(which chromium-browser || which chromium)" /usr/bin/chromium
-          sudo ln -sf "$(which chromedriver)" /usr/bin/chromedriver
+          sudo apt-get install -y ffmpeg
+          sudo ln -sfn "$(which google-chrome)" /usr/bin/chromium
+          sudo ln -sfn "$CHROMEWEBDRIVER/chromedriver" /usr/bin/chromedriver
+          chromium --version
+          chromedriver --version
 
       - name: Install Python dependencies
         run: pip install -r requirements.txt
