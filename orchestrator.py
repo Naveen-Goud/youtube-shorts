@@ -21,7 +21,7 @@ from pathlib import Path
 import requests
 from dotenv import load_dotenv
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 from selenium import webdriver
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.chrome.service import Service
@@ -54,6 +54,35 @@ def save_history(titles: list[str]) -> None:
     HISTORY_FILE.write_text(json.dumps(titles, indent=2))
 
 
+FALLBACK_MODELS = ["gemini-helium", "gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash"]
+
+
+def call_gemini_json(client: genai.Client, primary_model: str, prompt: str) -> dict:
+    """Try the primary model, then the fallbacks, when a model is busy or unavailable."""
+    models = [primary_model] + [m for m in FALLBACK_MODELS if m != primary_model]
+    last_err = None
+    for m in models:
+        for attempt in range(2):
+            try:
+                resp = client.models.generate_content(
+                    model=m,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(response_mime_type="application/json"),
+                )
+                print(f"[gemini] used {m}")
+                return json.loads(resp.text)
+            except errors.APIError as exc:
+                if exc.code not in (404, 429, 500, 502, 503, 504):
+                    raise
+                last_err = exc
+                print(f"[gemini] {m} failed with {exc.code}")
+                if exc.code == 404:
+                    break
+                if attempt == 0:
+                    time.sleep(15)
+    raise last_err
+
+
 def generate_story_package(client: genai.Client, model: str, topic: str, past_titles: list[str]) -> dict:
     prompt = f"""
 You are a YouTube Shorts historical & science storyteller.
@@ -74,12 +103,7 @@ Return ONLY valid JSON with this exact schema:
   "hashtags": ["#shorts", "#history", "#facts", "#animation", "#storytime", "#didyouknow"]
 }}
 """
-    resp = client.models.generate_content(
-        model=model,
-        contents=prompt,
-        config=types.GenerateContentConfig(response_mime_type="application/json"),
-    )
-    return json.loads(resp.text)
+    return call_gemini_json(client, model, prompt)
 
 
 def synthesize_elevenlabs(text: str, voice_id: str, out_mp3: Path) -> None:
@@ -191,12 +215,7 @@ REFERENCE TEMPLATE FILES:
 Return ONLY valid JSON with exact keys:
 {{"web/paint.js": "...", "web/toon.js": "...", "web/story.js": "...", "web/main.js": "...", "audio.py": "..."}}
 """
-    resp = client.models.generate_content(
-        model=model,
-        contents=prompt,
-        config=types.GenerateContentConfig(response_mime_type="application/json"),
-    )
-    files = json.loads(resp.text)
+    files = call_gemini_json(client, model, prompt)
     for rel, content in files.items():
         target = proj_dir / rel
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -232,12 +251,7 @@ def main():
     ap.add_argument("--workers", type=int, default=int(os.getenv("RENDER_WORKERS", "3")))
     args = ap.parse_args()
 
-    client = genai.Client(
-    api_key=os.environ["GEMINI_API_KEY"],
-    http_options=types.HttpOptions(
-        retry_options=types.HttpRetryOptions(attempts=6, initial_delay=5, max_delay=60)
-     ),
-    )
+    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 
     history = load_history()
