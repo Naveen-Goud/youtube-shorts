@@ -68,11 +68,14 @@ jobs:
           python3 orchestrator.py --topic "$TOPIC" --lang "$LANG" --gap-days 3 --publish-hour-utc 0 --publish-minute-utc 30
 
       - name: Upload Short as PRIVATE (Auto-PUBLIC in 3 Days at 06:00 AM IST)
-        if: ${{ secrets.YOUTUBE_CLIENT_SECRETS_B64 != '' && secrets.YOUTUBE_TOKEN_B64 != '' }}
         env:
           YOUTUBE_CLIENT_SECRETS_B64: ${{ secrets.YOUTUBE_CLIENT_SECRETS_B64 }}
           YOUTUBE_TOKEN_B64: ${{ secrets.YOUTUBE_TOKEN_B64 }}
         run: |
+          if [ -z "$YOUTUBE_CLIENT_SECRETS_B64" ] || [ -z "$YOUTUBE_TOKEN_B64" ]; then
+            echo "[ci] YouTube upload credentials not configured; skipping upload."
+            exit 0
+          fi
           echo "$YOUTUBE_CLIENT_SECRETS_B64" | base64 -d > client_secrets.json
           echo "$YOUTUBE_TOKEN_B64" | base64 -d > youtube_token.json
           trap 'rm -f client_secrets.json youtube_token.json' EXIT
