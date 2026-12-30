@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Standalone builder: mixes audio, renders all frames, masters loudness, encodes 1080x1920 MP4, and runs QA."""
+"""Standalone builder: mixes audio, renders all frames, burns Shorts captions, masters loudness, encodes 1080x1920 MP4, and runs QA."""
 import argparse
 import json
 import os
@@ -24,6 +24,7 @@ def get_audio_duration(path: Path) -> float:
     ).strip()
     return float(out)
 
+
 def _ass_time(sec: float) -> str:
     sec = max(0.0, sec)
     h = int(sec // 3600)
@@ -41,7 +42,12 @@ def build_captions_ass(project_dir: Path) -> Path | None:
     if not phrases:
         return None
 
-    header = """[Script Info]
+    all_text = " ".join((p.get("text") or "") for p in phrases)
+    has_telugu = bool(re.search(r"[\u0C00-\u0C7F]", all_text))
+    font_name = "Lohit Telugu" if has_telugu else "DejaVu Sans"
+    font_size = 62 if has_telugu else 68
+
+    header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
 PlayResY: 1920
@@ -49,7 +55,7 @@ WrapStyle: 2
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Shorts,DejaVu Sans,68,&H00FFFFFF,&H0000FFFF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,6,2,2,70,70,340,1
+Style: Shorts,{font_name},{font_size},&H00FFFFFF,&H0000FFFF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,6,2,2,70,70,340,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -62,7 +68,6 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         words = text.split()
         if not words or t1 <= t0:
             continue
-        # Chunk into punchy 4-word Shorts captions
         chunks = [" ".join(words[i:i + 4]) for i in range(0, len(words), 4)]
         total_chars = sum(len(c) for c in chunks) or 1
         cur = t0
@@ -76,6 +81,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     ass_path = project_dir / "work" / "captions.ass"
     ass_path.write_text(header + "\n".join(events) + "\n", encoding="utf-8")
     return ass_path
+
 
 def build_short(project_dir: Path, output_mp4: Path, workers: int = 3) -> dict:
     project_dir = project_dir.resolve()
@@ -91,7 +97,7 @@ def build_short(project_dir: Path, output_mp4: Path, workers: int = 3) -> dict:
     (project_dir / "frames").mkdir(parents=True, exist_ok=True)
     (project_dir / "out" / "qa_frames").mkdir(parents=True, exist_ok=True)
 
-    # 1. Synthesize music + SFX and mix linearly (-6 dB music, <= -6 dB SFX)
+    # 1. Synthesize music + SFX with stripped env (no API keys exposed)
     safe_env = {
         k: os.environ[k]
         for k in ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "TEMP", "TMP", "SYSTEMROOT")
@@ -217,8 +223,8 @@ def build_short(project_dir: Path, output_mp4: Path, workers: int = 3) -> dict:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--project", required=True, help="Project directory containing work/voice.mp3, web/, audio.py")
-    ap.add_argument("--output", required=True, help="Output MP4 path")
+    ap.add_argument("--project", required=True)
+    ap.add_argument("--output", required=True)
     ap.add_argument("--workers", type=int, default=int(os.getenv("RENDER_WORKERS", "3")))
     args = ap.parse_args()
     build_short(Path(args.project), Path(args.output), workers=args.workers)

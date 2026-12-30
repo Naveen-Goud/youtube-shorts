@@ -2,18 +2,18 @@ name: Generate Cartoon YouTube Short
 
 on:
   schedule:
-    # Runs every 3 days at 09:00 IST (03:30 UTC)
+    # Runs every 3 days at 09:00 IST (03:30 UTC) and uploads PRIVATE scheduled for next 3-day slot at 06:00 AM IST (00:30 UTC)
     - cron: '30 3 */3 * *'
   workflow_dispatch:
     inputs:
       topic:
-        description: 'Story theme or topic'
+        description: 'Optional topic override (leave blank to rotate topics.txt)'
         required: false
-        default: 'surprising historical planning and engineering facts'
+        default: ''
       lang:
         description: 'Language: en, te, or both'
         required: false
-        default: 'en'
+        default: 'both'
 
 permissions:
   contents: write
@@ -21,9 +21,7 @@ permissions:
 jobs:
   build-short:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
-    env:
-      HAS_YOUTUBE: ${{ secrets.YOUTUBE_CLIENT_SECRETS_B64 != '' && secrets.YOUTUBE_TOKEN_B64 != '' }}
+    timeout-minutes: 40
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -33,7 +31,7 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install Chromium, Chromedriver & FFmpeg
+      - name: Install Chromium, Chromedriver, FFmpeg & Fonts
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-dejavu-core fonts-lohit-telu
@@ -46,27 +44,31 @@ jobs:
           DRIVER_BIN="$(command -v chromedriver)"
           [ -n "$DRIVER_BIN" ] && [ "$DRIVER_BIN" != "/usr/bin/chromedriver" ] && sudo ln -sf "$DRIVER_BIN" /usr/bin/chromedriver
           ls -la /usr/bin/chromium /usr/bin/chromedriver
-          
+
       - name: Install Python dependencies
         run: pip install -r requirements.txt
 
       - name: Run Cartoon Short Orchestrator
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: ${{ secrets.GEMINI_MODEL || 'gemini-3.8-flash' }}
+          GEMINI_MODEL: ${{ secrets.GEMINI_MODEL || 'gemini-helium' }}
+          TTS_PROVIDER: ${{ secrets.TTS_PROVIDER || 'gemini' }}
+          GEMINI_VOICE: ${{ secrets.GEMINI_VOICE || 'Kore' }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
           ELEVENLABS_VOICE_ID_EN: ${{ secrets.ELEVENLABS_VOICE_ID_EN }}
           ELEVENLABS_VOICE_ID_TE: ${{ secrets.ELEVENLABS_VOICE_ID_TE }}
           REVIEW_WEBHOOK_URL: ${{ secrets.REVIEW_WEBHOOK_URL }}
+          PUBLISH_HOUR_UTC: '0'
+          PUBLISH_MINUTE_UTC: '30'
           RENDER_WORKERS: '3'
         run: |
           touch /tmp/run_start_marker
-          TOPIC="${{ github.event.inputs.topic || 'surprising historical planning and engineering facts' }}"
-          LANG="${{ github.event.inputs.lang || 'en' }}"
-          python3 orchestrator.py --topic "$TOPIC" --lang "$LANG" --gap-days 3
+          TOPIC="${{ github.event.inputs.topic }}"
+          LANG="${{ github.event.inputs.lang || 'both' }}"
+          python3 orchestrator.py --topic "$TOPIC" --lang "$LANG" --gap-days 3 --publish-hour-utc 0 --publish-minute-utc 30
 
-      - name: Upload Short + Thumbnail + Tags to YouTube (3-Day Gap)
-        if: env.HAS_YOUTUBE == 'true'
+      - name: Upload Short as PRIVATE (Auto-PUBLIC in 3 Days at 06:00 AM IST)
+        if: ${{ secrets.YOUTUBE_CLIENT_SECRETS_B64 != '' && secrets.YOUTUBE_TOKEN_B64 != '' }}
         env:
           YOUTUBE_CLIENT_SECRETS_B64: ${{ secrets.YOUTUBE_CLIENT_SECRETS_B64 }}
           YOUTUBE_TOKEN_B64: ${{ secrets.YOUTUBE_TOKEN_B64 }}
@@ -76,23 +78,20 @@ jobs:
           trap 'rm -f client_secrets.json youtube_token.json' EXIT
           find runs -name "metadata.json" -newer /tmp/run_start_marker | sort | while read -r META; do
             echo "[ci] Uploading from $META"
-            python3 youtube_upload.py --metadata "$META" --gap-days 3 --publish-hour-utc 12 --publish-minute-utc 30
+            python3 youtube_upload.py --metadata "$META" --gap-days 3 --publish-hour-utc 0 --publish-minute-utc 30 --use-planned-slot
           done
 
       - name: Persist Story History & 3-Day Publish Schedule
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          for f in runs/history.json runs/publish_schedule.json; do
-            if [ -f "$f" ]; then git add -f "$f"; fi
-          done
+          git add -f runs/history.json runs/publish_schedule.json 2>/dev/null || true
           if ! git diff --cached --quiet; then
-            git commit -m "chore: update story history and 3-day schedule [skip ci]"
+            git commit -m "chore: update story history and 3-day 6AM IST schedule [skip ci]"
             git push
           fi
 
       - name: Upload Rendered Short & QA Contact Sheet
-        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: rendered-short-${{ github.run_id }}

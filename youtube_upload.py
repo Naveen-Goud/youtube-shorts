@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """
 YouTube Data API v3 Shorts Uploader with:
-  - Automatic 3-day gap scheduling (via publish_schedule.json + YouTube native publishAt)
-  - Custom thumbnail upload (thumbnails().set)
-  - Full title/header, description, hashtags, and SEO keyword tags
+  - Remembers last scheduled date in runs/publish_schedule.json
+  - Schedules next upload 3 days later at 06:00 AM IST (00:30 UTC)
+  - Uploads earlier as PRIVATE with publishAt so YouTube auto-publishes PUBLIC at 6:00 AM IST
+  - Uploads custom header thumbnail + full description, hashtags, and SEO keyword tags
+  - Silent OAuth token refresh for headless GitHub Actions
 """
 import argparse
 import datetime as dt
@@ -34,28 +36,38 @@ def get_youtube_client(client_secrets: Path, token_file: Path):
     return build("youtube", "v3", credentials=creds)
 
 
-def compute_next_publish_at(schedule_file: Path, gap_days: int = 3, publish_hour_utc: int = 12, publish_minute_utc: int = 30) -> str:
+def compute_next_publish_at(
+    schedule_file: Path,
+    gap_days: int = 3,
+    publish_hour_utc: int = 0,
+    publish_minute_utc: int = 30,
+) -> str:
     """
     Computes the next ISO-8601 UTC publishAt timestamp spaced by `gap_days` (default 3 days).
-    Default 12:30 UTC = 18:00 IST.
+    Default 00:30 UTC = 06:00 AM IST.
+    Always remembers `last_publish_at` from `publish_schedule.json`.
     """
     now = dt.datetime.now(dt.timezone.utc)
-    min_slot = (now + dt.timedelta(hours=3)).replace(second=0, microsecond=0)
+    min_slot = now + dt.timedelta(hours=2)
 
     last_scheduled = None
     if schedule_file.exists():
-        data = json.loads(schedule_file.read_text())
-        if data.get("last_publish_at"):
-            last_scheduled = dt.datetime.fromisoformat(data["last_publish_at"].replace("Z", "+00:00"))
+        data = json.loads(schedule_file.read_text(encoding="utf-8"))
+        raw = data.get("last_publish_at", "").strip()
+        if raw:
+            last_scheduled = dt.datetime.fromisoformat(raw.replace("Z", "+00:00"))
 
-    if last_scheduled and last_scheduled > now:
-        target = last_scheduled + dt.timedelta(days=gap_days)
+    if last_scheduled is not None:
+        target = (last_scheduled + dt.timedelta(days=gap_days)).replace(
+            hour=publish_hour_utc, minute=publish_minute_utc, second=0, microsecond=0
+        )
+        while target < min_slot:
+            target += dt.timedelta(days=gap_days)
     else:
         target = now.replace(hour=publish_hour_utc, minute=publish_minute_utc, second=0, microsecond=0)
         if target < min_slot:
             target += dt.timedelta(days=1)
 
-    target = target.replace(hour=publish_hour_utc, minute=publish_minute_utc, second=0, microsecond=0)
     return target.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -63,14 +75,18 @@ def record_publish_slot(schedule_file: Path, publish_at: str, video_id: str, tit
     schedule_file.parent.mkdir(parents=True, exist_ok=True)
     data = {"last_publish_at": publish_at, "history": []}
     if schedule_file.exists():
-        data = json.loads(schedule_file.read_text())
+        data = json.loads(schedule_file.read_text(encoding="utf-8"))
     data["last_publish_at"] = publish_at
     data.setdefault("history", []).append({
         "video_id": video_id,
         "title": title,
         "publish_at": publish_at,
+        "publish_time_ist": (
+            dt.datetime.fromisoformat(publish_at.replace("Z", "+00:00"))
+            + dt.timedelta(hours=5, minutes=30)
+        ).strftime("%Y-%m-%d %H:%M IST"),
     })
-    schedule_file.write_text(json.dumps(data, indent=2))
+    schedule_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
 def main():
@@ -80,13 +96,14 @@ def main():
     ap.add_argument("--token", default="youtube_token.json", help="Cached OAuth token path")
     ap.add_argument("--schedule-file", default="runs/publish_schedule.json", help="Tracks 3-day upload cadence")
     ap.add_argument("--gap-days", type=int, default=3, help="Days between scheduled uploads (default: 3)")
-    ap.add_argument("--publish-hour-utc", type=int, default=12, help="Publish hour in UTC (12:30 UTC = 18:00 IST)")
-    ap.add_argument("--publish-minute-utc", type=int, default=30, help="Publish minute in UTC")
+    ap.add_argument("--publish-hour-utc", type=int, default=0, help="Publish hour UTC (00:30 UTC = 06:00 AM IST)")
+    ap.add_argument("--publish-minute-utc", type=int, default=30, help="Publish minute UTC")
     ap.add_argument("--publish-at", default="", help="Optional explicit ISO-8601 UTC publishAt override")
+    ap.add_argument("--use-planned-slot", action="store_true", help="Reuse planned_publish_at from metadata.json so EN & TE publish at the exact same time")
     ap.add_argument("--immediate", action="store_true", help="Publish immediately as public instead of scheduling")
     args = ap.parse_args()
 
-    meta = json.loads(Path(args.metadata).read_text())
+    meta = json.loads(Path(args.metadata).read_text(encoding="utf-8"))
     mp4_path = meta["qa"]["mp4_path"]
     thumb_path = meta.get("thumbnail_path") or meta["qa"].get("thumbnail_path", "")
 
@@ -98,7 +115,6 @@ def main():
     hashtags = " ".join(meta.get("hashtags", ["#shorts"]))
     description = f"{meta['description'].strip()}\n\n{hashtags}".strip()
 
-    # Clean SEO tags (YouTube allows up to 500 chars total across tags)
     raw_tags = meta.get("tags", [])
     tags, total_len = [], 0
     for t in raw_tags:
@@ -112,12 +128,14 @@ def main():
         status_obj = {"privacyStatus": "public", "selfDeclaredMadeForKids": False}
         publish_at = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     else:
-        publish_at = args.publish_at or compute_next_publish_at(
-            schedule_file, gap_days=args.gap_days,
+        planned = meta.get("planned_publish_at", "").strip() if args.use_planned_slot else ""
+        publish_at = args.publish_at or planned or compute_next_publish_at(
+            schedule_file,
+            gap_days=args.gap_days,
             publish_hour_utc=args.publish_hour_utc,
             publish_minute_utc=args.publish_minute_utc,
         )
-        # YouTube requires privacyStatus='private' when setting publishAt
+        # YouTube uploads as 'private' and auto-flips to 'public' at publishAt (06:00 AM IST)
         status_obj = {
             "privacyStatus": "private",
             "publishAt": publish_at,
@@ -139,9 +157,8 @@ def main():
     media = MediaFileUpload(mp4_path, chunksize=-1, resumable=True, mimetype="video/mp4")
     resp = yt.videos().insert(part="snippet,status", body=body, media_body=media).execute()
     video_id = resp["id"]
-    print(f"[youtube] Uploaded Short -> https://youtube.com/shorts/{video_id} | publishAt={publish_at} | tags={len(tags)}")
+    print(f"[youtube] Uploaded as PRIVATE -> https://youtube.com/shorts/{video_id} | auto-PUBLIC at {publish_at} (06:00 AM IST) | tags={len(tags)}")
 
-    # Upload custom thumbnail with header banner
     if thumb_path and Path(thumb_path).exists():
         thumb_media = MediaFileUpload(thumb_path, mimetype="image/jpeg")
         yt.thumbnails().set(videoId=video_id, media_body=thumb_media).execute()
@@ -153,7 +170,8 @@ def main():
     print(json.dumps({
         "video_id": video_id,
         "url": f"https://youtube.com/shorts/{video_id}",
-        "publish_at": publish_at,
+        "privacy_status": status_obj["privacyStatus"],
+        "publish_at_utc": publish_at,
         "tags_count": len(tags),
         "thumbnail_uploaded": bool(thumb_path and Path(thumb_path).exists()),
     }, indent=2))

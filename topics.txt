@@ -1,10 +1,16 @@
-Cartoon YouTube Shorts Production Skill
-This file defines the mandatory storytelling, visual, animation, audio, caption, and SEO standards read by orchestrator.py on every run. Edit any rule here to change the look, tone, or pacing of future Shorts.
-1. Story & Script Standards
-Length: 35–45 seconds spoken (~90–115 words).Formatting: Write one complete sentence per line (no stage directions, no markdown, no speaker labels). Spell out numbers naturally as spoken (e.g., "nineteen forty three", not "1943").Structure:Hook (0–4s): Immediate surprising claim or visual paradox.Setup (4–16s): Concrete real-world problem or constraint.Twist / Mechanism (16–32s): The clever plan, illusion, or engineering solution.Payoff (32–42s): Crisp real-world outcome and memorable final line.Bilingual parity: telugu_script must be natural, conversational Telugu (not literal word-for-word translation) matching the same 4-beat structure and ~40s length.
-2. Smooth 2D Character & 3D Scene Animation Rules
-Zero teleporting or jumping: Never snap a 2D character's x, y, scale, or rotation with raw if (f > cut) jumps inside a shot. Always interpolate using cubic smoothstep (ease(t) = t * t * (3 - 2 * t) where t is clamped to [0, 1]) over at least 12–18 frames (0.4–0.6s).Beat-locked transitions: Align every camera cut and scene swap strictly to sentence boundaries from phrases.json. Hold each shot for at least 2.5–3.5 seconds; use a smooth 10-frame (0.33s) camera dolly or scale/fade transition between major scenes instead of jarring mid-sentence snaps.Continuous life (no freezes): Keep subtle continuous motion on every frame—gentle character breathing (Math.sin(t * 2.4) * 0.025), periodic eye blinks, slow camera micro-drift, or ambient background motion (clouds, dust motes, glowing dials)—so consecutive-frame freeze duration always stays under 0.40s.Framing & Caption Safe Zone:Render canvas 540x960 (upscaled to 1080x1920 @ 30fps).Keep camera z >= 5.6, actors scale 0.90–0.96, studio board y = 2.56, top sign y = 4.64.Keep the bottom 20% of the frame clear of critical text or faces so burned-in Shorts captions (MarginV=340) and YouTube Shorts UI buttons never overlap artwork.Visual variety:Include at least one open 3D outdoor/landmark reveal shot (hiding the studio/board group cleanly during that shot).Include at least one animated diagram, blueprint, or chart cutaway explaining the twist visually.Keep all diegetic in-scene labels crisp, short (2–4 words), and non-mirrored.
-3. Audio, Captions & QA Gates
-Audio synthesis (audio.py): Generate original theme-matched stereo music (work/music.wav) and beat-synced SFX (work/sfx.wav) at 48000 Hz.Mix & Mastering: Linear mix with music at -6 dB and SFX <= -6 dB under voiceover; master to ~-14 LUFS with -1 dBFS true-peak limiter.Captions: Burn in 3–5 word centered ASS captions (work/captions.ass) synced to sentence timestamps from phrases.json.Hard QA gates: 0 black frames, max freeze < 0.40s, 1080x1920, 30 fps, H.264 CRF 17 + AAC 192k.
-4. Thumbnail & YouTube Packaging
-Thumbnail: Extract the hero twist frame (~70–75% through the video) and overlay a bold 3–5 word header_text + 2-word badge_text kicker.Metadata: Catchy 5–9 word title (#shorts), 2–3 sentence hook/twist description, 12–15 lowercase SEO keyword tags, and 5–6 niche hashtags.Cadence: Schedule uploads with a 3-day gap at 12:30 UTC (18:00 IST).
+# Viral, Suspenseful, Surprising & Emotional Topic Queue
+# One theme per line (lines starting with # are ignored).
+# Scheduled runs rotate through this file automatically.
+
+suspenseful wartime illusions and secret disguises that saved thousands of lives
+emotional true stories of ordinary people who solved impossible engineering disasters
+bizarre real-world loopholes where one clever trick changed everything
+ancient engineering mysteries that still shock modern scientists
+terrifying split-second survival physics moments where people defied death
+hidden psychological design traps built into airports, supermarkets, and cities
+forgotten space mission emergencies solved by emotional teamwork and duct tape
+shocking mapmaker secrets, fake towns, and disappearances that became real
+surprising medical and human body miracles that feel impossible
+true stories of accidental inventions that saved millions of lives
+secret underground cities, bunkers, and hidden rooms beneath famous places
+impossible structures moved or built against all odds with pure ingenuity
